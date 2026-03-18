@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Environnements
+venv/
+env/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Données (trop lourdes pour git)
+data/raw/
+data/processed/
+data/annotations/
+data/samples/
+
+# Modèles entraînés
+models/
+camembert_output/
+camembert_sentiment/
+*.joblib
+
+# Résultats (regénérables)
+results/
+
+# Notebooks checkpoints
+.ipynb_checkpoints/
+
+# pytest
+.pytest_cache/
+

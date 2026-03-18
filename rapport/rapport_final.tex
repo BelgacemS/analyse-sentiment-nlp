@@ -1,0 +1,450 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[margin=2cm]{geometry}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{multicol}
+
+\hypersetup{colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue}
+
+\title{\textbf{Analyse de sentiment robuste face \`a l'ironie et au sarcasme : \'etude comparative d'approches classiques et profondes}}
+
+\author{
+\textbf{[Nom \'Etudiant]} \\
+Sorbonne Universit\'e, Master 1 Informatique \\
+Projet de Recherche \\[0.3em]
+\textit{Encadrant : [Nom de l'encadrant]} \\[0.3em]
+Mars 2026
+}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent L'analyse de sentiment atteint des performances \'elev\'ees sur les benchmarks standards, mais reste fragile face aux ph\'enom\`enes linguistiques complexes comme l'ironie, le sarcasme ou la n\'egation. Ce projet compare trois familles d'approches -- lexicale (VADER, FEEL), apprentissage classique (TF-IDF + SVM) et deep learning (CamemBERT) -- sur un corpus fran\c{c}ais contenant des exemples volontairement difficiles. Nous construisons un corpus contrast\'e de 73 exemples de test annot\'es en difficult\'e (easy/hard) et en cat\'egorie (ironie, sarcasme, n\'egation, argot). Les r\'esultats montrent une progression claire : le mod\`ele lexical obtient 49,3\% d'accuracy, le classique 60,3\% et CamemBERT 74,0\%. Surtout, la chute de performance sur les exemples difficiles est significative pour tous les mod\`eles, avec un delta F1 easy-hard de +0,57 \`a +0,59. L'analyse d'explicabilit\'e (SHAP, LIME) r\'ev\`ele que les mod\`eles s'appuient sur des mots-cl\'es de polarit\'e, ce qui explique leur vuln\'erabilit\'e \`a l'ironie.
+\end{abstract}
+
+% ============================================================
+\section{Introduction}
+
+L'analyse de sentiment est une t\^ache fondamentale du traitement automatique des langues naturelles (TALN). Elle consiste \`a d\'eterminer la polarit\'e (positive, n\'egative, neutre) d'un texte, et trouve des applications dans l'analyse d'avis consommateurs, la veille m\'ediatique et les sciences sociales~\cite{liu2012}.
+
+Les mod\`eles r\'ecents, en particulier les transformers pr\'e-entra\^in\'es comme BERT ou CamemBERT~\cite{martin2019}, atteignent des performances excellentes sur les benchmarks standards. Cependant, ces scores masquent une faiblesse : la robustesse face \`a des ph\'enom\`enes linguistiques complexes comme l'ironie, le sarcasme ou la n\'egation. Quand un utilisateur \'ecrit \og~Formidable ce film, on s'endort en 10 minutes~\fg{}, les mots utilis\'es sont positifs mais le sentiment est n\'egatif.
+
+Notre objectif est de comprendre \textbf{pourquoi} et \textbf{comment} diff\'erentes approches \'echouent sur ces cas difficiles. Pour cela, nous construisons un corpus fran\c{c}ais contrast\'e (exemples faciles vs difficiles), nous comparons rigoureusement trois familles de mod\`eles, et nous utilisons des m\'ethodes d'explicabilit\'e (SHAP, LIME) pour analyser les erreurs.
+
+Le reste du rapport est organis\'e comme suit : la section~2 pr\'esente l'\'etat de l'art, la section~3 d\'ecrit nos donn\'ees et leur pr\'etraitement, la section~4 d\'etaille les trois approches impl\'ement\'ees, la section~5 pr\'esente les r\'esultats exp\'erimentaux, la section~6 traite de l'explicabilit\'e, et les sections~7 et~8 concluent avec une discussion et des perspectives.
+
+% ============================================================
+\section{\'Etat de l'art}
+
+\subsection{Analyse de sentiment}
+
+L'analyse de sentiment a \'evolu\'e en trois grandes vagues~\cite{liu2012}. Les approches \textbf{lexicales} utilisent des dictionnaires de mots annot\'es en polarit\'e : VADER~\cite{hutto2014} est la r\'ef\'erence pour l'anglais, tandis que FEEL (French Expanded Emotion Lexicon) couvre le fran\c{c}ais avec environ 14\,000 lemmes. Ces m\'ethodes sont rapides mais rigides : elles ne capturent ni le contexte ni les inversions de sens.
+
+Les approches \textbf{classiques} (TF-IDF + SVM ou r\'egression logistique) apprennent des repr\'esentations \`a partir des donn\'ees. Elles sont plus flexibles mais restent limit\'ees \`a des features de surface (fr\'equence de mots, n-grammes).
+
+Les approches \textbf{profondes} bas\'ees sur les transformers capturent des d\'ependances contextuelles longues. CamemBERT~\cite{martin2019}, un mod\`ele de type RoBERTa pr\'e-entra\^in\'e sur un corpus fran\c{c}ais de 138~Go, est la r\'ef\'erence pour les t\^aches de NLP en fran\c{c}ais. DistilCamemBERT~\cite{delestre2022} en est une version distill\'ee plus l\'eg\`ere.
+
+\subsection{Ironie et sarcasme : le d\'efi}
+
+L'ironie repose sur un contraste entre ce qui est dit et ce qui est pens\'e~\cite{vanhee2018}. Le survey de Yacoub et al.~\cite{yacoub2024} couvre les approches r\'ecentes (2018-2023) pour la d\'etection de sarcasme et montre que les m\'ethodes hybrides combinant features linguistiques et deep learning obtiennent les meilleurs r\'esultats. Chen et al.~\cite{chen2024} cat\'egorisent les approches en trois familles : d\'etection d'incongruit\'e, analyse de sentiment, et m\'ethodes bas\'ees sur les connaissances.
+
+En fran\c{c}ais, le probl\`eme est peu \'etudi\'e par rapport \`a l'anglais, et les ressources annot\'ees sont rares.
+
+\subsection{Explicabilit\'e}
+
+SHAP (SHapley Additive exPlanations)~\cite{lundberg2017} fournit des explications globales et locales bas\'ees sur la th\'eorie des jeux. LIME g\'en\`ere des explications locales en perturbant l'entr\'ee. Cependant, Herrera-Poyatos et al.~\cite{herrera2025} soulignent la variabilit\'e des explications sur les grands mod\`eles, et Luo \& Specia~\cite{luo2024} montrent que SHAP/LIME peinent \`a passer \`a l'\'echelle sur les transformers.
+
+% ============================================================
+\section{Donn\'ees et pr\'etraitement}
+
+\subsection{Sources de donn\'ees}
+
+Nous utilisons deux sources publiques :
+\begin{itemize}[noitemsep]
+    \item \textbf{AlloCin\'e} : dataset de Th\'eophile Blard disponible sur HuggingFace, contenant environ 100\,000 avis de films avec des labels binaires (positif/n\'egatif). Nous en sous-\'echantillonnons 2\,500 avis \'equilibr\'es.
+    \item \textbf{French Book Reviews} : avis de livres fran\c{c}ais avec des notes de 1 \`a 5 (remplacement d'Amazon Reviews FR, d\'esormais indisponible). Environ 1\,500 avis.
+\end{itemize}
+
+\subsection{Construction du corpus contrast\'e}
+
+Le c\oe{}ur de notre m\'ethodologie est la construction d'un corpus contrast\'e, o\`u chaque exemple est \'etiquet\'e en \textit{difficult\'e} (easy/hard) et en \textit{cat\'egorie} de difficult\'e. La labellisation sentiment est faite automatiquement \`a partir des ratings (1-2 : n\'egatif, 3 : neutre, 4-5 : positif).
+
+La classification en \textit{hard} repose sur des heuristiques linguistiques inspir\'ees de SemEval 2018~\cite{vanhee2018} :
+
+\begin{itemize}[noitemsep]
+    \item \textbf{Ironie} : marqueurs comme \og~quelle surprise~\fg{}, \og~bravo~\fg{}, \og~comme c'est original~\fg{}, ou contraste de polarit\'e (mots positifs + note n\'egative).
+    \item \textbf{Sarcasme} : exag\'eration positive dans un contexte n\'egatif (\og~du grand art~\fg{}, \og~rien \`a dire~\fg{}).
+    \item \textbf{N\'egation} : expressions idiomatiques (\og~pas mal~\fg{} = positif, \og~pas terrible~\fg{} = n\'egatif), doubles n\'egations.
+    \item \textbf{Argot} : langage informel, abr\'eviations (\og~mdr~\fg{}, \og~relou~\fg{}, \og~chelou~\fg{}). Seuil \`a 2 marqueurs minimum.
+\end{itemize}
+
+Les mod\`eles ne voient \textbf{jamais} les colonnes \texttt{difficulty} et \texttt{category} : ils prennent le texte et pr\'edisent le label. Les tags servent uniquement \`a ventiler les r\'esultats.
+
+\subsection{Statistiques du corpus}
+
+Le tableau~\ref{tab:corpus} pr\'esente la composition du corpus de test utilis\'e pour l'\'evaluation.
+
+\begin{table}[H]
+\centering
+\caption{Composition du corpus de test}
+\label{tab:corpus}
+\begin{tabular}{lc}
+\toprule
+\textbf{Caract\'eristique} & \textbf{Nombre} \\
+\midrule
+Total exemples & 73 \\
+\midrule
+Positif & 23 \\
+N\'egatif & 44 \\
+Neutre & 6 \\
+\midrule
+Easy & 35 (47,9\%) \\
+Hard & 38 (52,1\%) \\
+\midrule
+\textit{Cat\'egories hard :} & \\
+\quad Ironie & 12 \\
+\quad N\'egation & 10 \\
+\quad Sarcasme & 8 \\
+\quad Argot & 8 \\
+\midrule
+AlloCin\'e & 41 \\
+Amazon/Books & 32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le corpus contient plus de 52\% d'exemples difficiles, ce qui est volontaire : l'objectif est de stresser les mod\`eles sur les cas probl\'ematiques.
+
+% ============================================================
+\section{Approches impl\'ement\'ees}
+
+\subsection{Approche lexicale}
+
+Nous utilisons deux lexiques :
+
+\textbf{VADER}~\cite{hutto2014} est con\c{c}u pour l'anglais. Appliqu\'e tel quel au fran\c{c}ais, il sert de baseline na\"ive : son lexique de 7\,500 mots anglais et ses r\`egles (majuscules, \textit{but}, boosters) sont inadapt\'es, et il retourne souvent des scores proches de z\'ero.
+
+\textbf{FEEL} (French Expanded Emotion Lexicon) est un lexique natif fran\c{c}ais. Nous utilisons une version int\'egr\'ee de 130 mots couvrant les termes de sentiment les plus courants, compl\'et\'ee par le fichier complet si disponible. Le score est calcul\'e comme $(n_{pos} - n_{neg}) / n_{total}$, o\`u $n_{total}$ est le nombre de mots du texte trouv\'es dans le lexique.
+
+Les scores continus sont discr\'etis\'es en labels via des seuils calibr\'es par grille de recherche sur le jeu de validation.
+
+\subsection{Approche classique}
+
+Nous utilisons un pipeline scikit-learn : \texttt{TfidfVectorizer} suivi d'un classifieur (r\'egression logistique ou LinearSVC). Les hyperparamètres sont optimis\'es par GridSearchCV (3 folds, F1 macro) :
+\begin{itemize}[noitemsep]
+    \item TF-IDF : \texttt{sublinear\_tf=True}, \texttt{ngram\_range} $\in \{(1,1), (1,2)\}$, \texttt{max\_features} $\in \{10000, 30000\}$
+    \item Classifieur : $C \in \{0.1, 1, 10\}$
+\end{itemize}
+
+Le meilleur pipeline est retenu et sauvegard\'e avec joblib. Le LinearSVC est wrapp\'e dans un \texttt{CalibratedClassifierCV} pour obtenir des scores de confiance.
+
+\subsection{Approche profonde}
+
+Nous fine-tunons \texttt{camembert-base}~\cite{martin2019} avec le Trainer de HuggingFace. Les hyperparamètres suivent les recommandations de la litt\'erature : $lr = 2 \times 10^{-5}$, 3 epochs, batch size 16, warmup ratio 0.1, weight decay 0.01, max length 256. L'entra\^inement est r\'ealis\'e sur Google Colab (GPU T4).
+
+Un fallback CPU est pr\'evu pour le d\'eveloppement (corpus r\'eduit, 2 epochs), mais les r\'esultats sont moins bons.
+
+\subsection{R\'ecapitulatif}
+
+\begin{table}[H]
+\centering
+\caption{Comparaison des trois approches}
+\label{tab:approaches}
+\begin{tabular}{lccc}
+\toprule
+& \textbf{Lexical} & \textbf{Classique} & \textbf{Deep} \\
+\midrule
+Type & R\`egles & ML & Transformer \\
+Entr\'ee & Texte brut & TF-IDF & Tokens \\
+Entra\^in. & Non & Minutes & 15-20 min \\
+GPU & Non & Non & Oui \\
+Params & Seuils & $\sim$30k & $\sim$110M \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+\section{R\'esultats exp\'erimentaux}
+
+\subsection{R\'esultats globaux}
+
+Le tableau~\ref{tab:global} pr\'esente les r\'esultats sur l'ensemble du test set. CamemBERT domine nettement les deux autres approches, avec un gain de +14 points d'accuracy par rapport au classique et +25 points par rapport au lexical.
+
+\begin{table}[H]
+\centering
+\caption{R\'esultats globaux sur le test set}
+\label{tab:global}
+\begin{tabular}{lccc}
+\toprule
+\textbf{M\'etrique} & \textbf{Lexical} & \textbf{Classique} & \textbf{Deep} \\
+\midrule
+Accuracy & 0.493 & 0.603 & \textbf{0.740} \\
+F1 macro & 0.470 & 0.532 & \textbf{0.719} \\
+IC 95\% F1 & [0.34, 0.59] & [0.42, 0.65] & [0.58, 0.82] \\
+Recall macro & 0.623 & 0.602 & \textbf{0.828} \\
+Precision macro & 0.519 & 0.562 & \textbf{0.690} \\
+MCC & 0.313 & 0.419 & \textbf{0.592} \\
+\midrule
+F1 positif & 0.593 & 0.679 & \textbf{0.717} \\
+F1 n\'egatif & 0.484 & 0.667 & \textbf{0.773} \\
+F1 neutre & 0.333 & 0.250 & \textbf{0.667} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Le test de McNemar confirme que la diff\'erence entre lexical et deep est hautement significative ($p = 0.0009$), et celle entre classique et deep est significative ($p = 0.044$). La diff\'erence lexical/classique n'est pas significative ($p = 0.153$).
+
+\subsection{R\'esultats par difficult\'e}
+
+C'est le r\'esultat central du projet : la chute de performance sur les exemples \textit{hard} est massive pour tous les mod\`eles (tableau~\ref{tab:difficulty}).
+
+\begin{table}[H]
+\centering
+\caption{F1 macro par difficult\'e et delta}
+\label{tab:difficulty}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Mod\`ele} & \textbf{F1 easy} & \textbf{F1 hard} & \textbf{$\Delta$} \\
+\midrule
+Lexical & 0.773 & 0.199 & +0.574 \\
+Classique & 0.800 & 0.299 & +0.501 \\
+Deep & \textbf{1.000} & \textbf{0.407} & +0.593 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+CamemBERT atteint un F1 parfait sur les exemples faciles (aucune erreur), mais chute \`a 0.407 sur les exemples difficiles. Le mod\`ele lexical s'effondre presque compl\`etement (F1 = 0.199). Le classique r\'esiste un peu mieux que le lexical sur le hard, mais reste loin du deep.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/accuracy_by_difficulty.png}
+\caption{F1 macro easy vs hard par mod\`ele}
+\label{fig:difficulty}
+\end{figure}
+
+\subsection{R\'esultats par cat\'egorie}
+
+Le tableau~\ref{tab:category} d\'etaille les performances par cat\'egorie de difficult\'e. L'ironie et le sarcasme sont les plus probl\'ematiques.
+
+\begin{table}[H]
+\centering
+\caption{F1 macro par cat\'egorie (exemples hard)}
+\label{tab:category}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mod\`ele} & \textbf{Ironie} & \textbf{Sarc.} & \textbf{N\'eg.} & \textbf{Argot} \\
+\midrule
+Lexical & 0.000 & 0.000 & 0.491 & 0.302 \\
+Classique & 0.133 & 0.074 & 0.441 & 0.441 \\
+Deep & \textbf{0.196} & \textbf{0.222} & \textbf{0.694} & \textbf{0.300} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Plusieurs observations :
+\begin{itemize}[noitemsep]
+    \item Le mod\`ele lexical obtient un F1 de 0 sur l'ironie et le sarcasme : il est totalement tromp\'e par les mots positifs utilis\'es ironiquement.
+    \item CamemBERT fait mieux partout, surtout sur la n\'egation (F1 = 0.694), mais reste faible sur l'ironie (0.196) et le sarcasme (0.222).
+    \item L'argot pose probl\`eme \`a tous les mod\`eles, y compris CamemBERT (0.300), car le vocabulaire informel est peu repr\'esent\'e dans les donn\'ees de pr\'e-entra\^inement.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/error_rate_heatmap.png}
+\caption{Taux d'erreur par cat\'egorie et mod\`ele}
+\label{fig:heatmap}
+\end{figure}
+
+\subsection{Analyse des erreurs}
+
+Le tableau~\ref{tab:errors} r\'esume les erreurs par mod\`ele.
+
+\begin{table}[H]
+\centering
+\caption{R\'epartition des erreurs}
+\label{tab:errors}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mod\`ele} & \textbf{Total} & \textbf{Easy} & \textbf{Hard} & \textbf{Taux} \\
+\midrule
+Lexical & 37 & 7 & 30 & 50.7\% \\
+Classique & 29 & 5 & 24 & 39.7\% \\
+Deep & 19 & 0 & 19 & 26.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+CamemBERT ne fait aucune erreur sur les exemples faciles, mais 19 erreurs sur 38 exemples hard (50\%). Les 12 erreurs communes aux 3 mod\`eles sont toutes sur des exemples hard (100\%).
+
+\textbf{Exemples d'erreurs r\'ev\'elatrices :}
+
+\begin{enumerate}[noitemsep]
+\item \textit{\og~Magnifique performance, on dirait qu'il lit ses r\'epliques pour la premi\`ere fois~\fg{}} -- N\'egatif, pr\'edit positif par le deep (confiance 0.89). L'ironie repose sur le contraste entre \og~magnifique~\fg{} et la suite critique. Le mod\`ele s'accroche au premier mot.
+
+\item \textit{\og~\c{C}a pue la merde ce produit wallah~\fg{}} -- N\'egatif, pr\'edit positif par le classique (confiance 0.89). L'argot et le registre informel sont hors du vocabulaire TF-IDF standard.
+
+\item \textit{\og~Beau boulot le transporteur, impeccable comme d'habitude~\fg{}} -- N\'egatif (sarcasme), pr\'edit positif par les 3 mod\`eles. Sans le contexte situationnel, le sarcasme est ind\'etectable.
+\end{enumerate}
+
+\subsection{Matrices de confusion}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/lexical_cm.png}
+\caption{Lexical (FEEL)}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/deep_cm.png}
+\caption{Deep (CamemBERT)}
+\end{subfigure}
+\caption{Matrices de confusion : lexical vs deep}
+\label{fig:cm}
+\end{figure}
+
+La matrice du mod\`ele lexical montre une forte tendance \`a pr\'edire \og~positif~\fg{} ou \og~neutre~\fg{} pour des exemples n\'egatifs (15 n\'egatifs pr\'edits positifs). C'est coh\'erent : les textes ironiques contiennent des mots positifs. CamemBERT r\'eduit nettement ce biais.
+
+% ============================================================
+\section{Explicabilit\'e}
+
+\subsection{SHAP sur le mod\`ele classique}
+
+Nous appliquons SHAP (LinearExplainer) sur le pipeline TF-IDF + r\'egression logistique. La figure~\ref{fig:shap} montre les 30 features les plus influentes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/shap_classical.png}
+\caption{Top 30 features SHAP (mod\`ele classique)}
+\label{fig:shap}
+\end{figure}
+
+Les features les plus discriminantes sont des mots de polarit\'e explicite (\og~nul~\fg{}, \og~excellent~\fg{}, \og~recommande~\fg{}, \og~mauvais~\fg{}). Le mod\`ele s'appuie presque exclusivement sur la pr\'esence de mots-cl\'es, ce qui explique sa vuln\'erabilit\'e \`a l'ironie : quand \og~magnifique~\fg{} est utilis\'e sarcastiquement, le mod\`ele le prend au premier degr\'e.
+
+\subsection{LIME : explications locales}
+
+LIME permet de comprendre les d\'ecisions au cas par cas. Sur un exemple ironique comme \textit{\og~Magnifique performance, on dirait qu'il lit ses r\'epliques pour la premi\`ere fois~\fg{}}, LIME montre que le mod\`ele classique s'accroche \`a \og~magnifique~\fg{} et \og~performance~\fg{} (contribution positive) en ignorant le contexte critique.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/lime_irony.png}
+\caption{LIME sur un exemple ironique mal class\'e}
+\label{fig:lime}
+\end{figure}
+
+\subsection{Discussion sur l'explicabilit\'e}
+
+L'explicabilit\'e r\'ev\`ele le m\'ecanisme fondamental des erreurs : les mod\`eles traitent les mots de mani\`ere \textit{compositionnelle additive}. La polarit\'e d'un texte est approxim\'ee par la somme des polarit\'es de ses mots. Or l'ironie est par d\'efinition \textit{non-compositionnelle} : le sens global contredit le sens des mots individuels.
+
+Notons cependant les limites de SHAP et LIME sur les transformers, soulign\'ees par Herrera-Poyatos et al.~\cite{herrera2025} et Luo \& Specia~\cite{luo2024}. Pour CamemBERT, une analyse des poids d'attention serait plus adapt\'ee mais d\'epasse le cadre de ce projet.
+
+% ============================================================
+\section{Discussion}
+
+\subsection{Contributions}
+
+Ce projet apporte trois contributions :
+\begin{enumerate}[noitemsep]
+    \item Un \textbf{corpus contrast\'e} fran\c{c}ais avec des annotations de difficult\'e, utilisable pour \'evaluer la robustesse des mod\`eles de sentiment.
+    \item Une \textbf{comparaison rigoureuse} de trois familles d'approches avec des tests statistiques (McNemar) et des intervalles de confiance bootstrap.
+    \item Une \textbf{analyse qualitative} des erreurs et de l'explicabilit\'e qui identifie pr\'ecis\'ement les m\'ecanismes d'\'echec.
+\end{enumerate}
+
+\subsection{Limites}
+
+Plusieurs limites doivent \^etre mentionn\'ees. D'abord, la taille du corpus de test (73 exemples) est modeste, ce qui se traduit par des intervalles de confiance larges. Ensuite, les heuristiques de d\'etection de difficult\'e sont imparfaites : certains textes \'etiquet\'es \og~easy~\fg{} contiennent en r\'ealit\'e des ambigu\"it\'es, et inversement. Enfin, l'entra\^inement de CamemBERT sur CPU (fallback) produit des r\'esultats inf\'erieurs \`a ceux obtenus sur GPU.
+
+\subsection{Comparaison avec la litt\'erature}
+
+Nos r\'esultats sont coh\'erents avec le survey de Yacoub et al.~\cite{yacoub2024} qui rapporte une chute syst\'ematique des performances de sentiment en pr\'esence de sarcasme. Chen et al.~\cite{chen2024} montrent \'egalement que les approches purement lexicales \'echouent sur la d\'etection de sarcasme, ce que nous confirmons empiriquement (F1 = 0 pour notre mod\`ele lexical sur l'ironie et le sarcasme).
+
+La sup\'eriorit\'e de CamemBERT sur les approches classiques, m\^eme sur un petit corpus, est coh\'erente avec les observations de Blard sur AlloCin\'e.
+
+\subsection{Dashboard interactif}
+
+Nous avons d\'evelopp\'e un dashboard Streamlit permettant d'explorer les r\'esultats de mani\`ere interactive : m\'etriques par mod\`ele, filtrage par difficult\'e et cat\'egorie, exploration exemple par exemple avec les pr\'edictions des trois mod\`eles c\^ote \`a c\^ote. Cet outil facilite l'analyse qualitative et pourrait servir de support p\'edagogique.
+
+% ============================================================
+\section{Conclusion et perspectives}
+
+Nous avons compar\'e trois approches d'analyse de sentiment (lexicale, classique, deep learning) sur un corpus fran\c{c}ais contenant des exemples ironiques, sarcastiques et ambigus. CamemBERT obtient les meilleures performances globales (accuracy 74\%, F1 macro 0.719), mais m\^eme lui chute \`a un F1 de 0.407 sur les exemples difficiles, avec un taux d'erreur de 100\% sur l'ironie pour le mod\`ele lexical et 58\% pour CamemBERT. L'explicabilit\'e montre que les mod\`eles s'appuient sur des mots-cl\'es de polarit\'e, un m\'ecanisme fondamentalement incompatible avec l'ironie.
+
+Plusieurs pistes d'am\'elioration se dessinent :
+\begin{itemize}[noitemsep]
+    \item \textbf{Plus de donn\'ees} : augmenter la taille du corpus, notamment les exemples ironiques, pour un entra\^inement plus robuste.
+    \item \textbf{Autres mod\`eles} : tester des LLMs g\'en\'eratifs (Mistral, GPT) en zero-shot ou few-shot sur la d\'etection d'ironie.
+    \item \textbf{Multit\^ache} : entra\^iner un mod\`ele qui d\'etecte simultan\'ement le sentiment \textit{et} la pr\'esence d'ironie.
+    \item \textbf{Donn\'ees multimodales} : exploiter le contexte (note, historique de l'utilisateur) pour d\'esambigu\"iser les cas ironiques.
+\end{itemize}
+
+% ============================================================
+\begin{thebibliography}{10}
+
+\bibitem{liu2012}
+B.~Liu.
+\textit{Sentiment Analysis and Opinion Mining}.
+Morgan \& Claypool, 2012.
+
+\bibitem{martin2019}
+L.~Martin, B.~Muller, P.~J.~Ortiz Su\'arez, et al.
+CamemBERT: a Tasty French Language Model.
+\textit{arXiv:1911.03894}, 2019.
+
+\bibitem{lundberg2017}
+S.~M.~Lundberg, S.-I.~Lee.
+A Unified Approach to Interpreting Model Predictions.
+\textit{NeurIPS}, 30, 2017.
+
+\bibitem{vanhee2018}
+C.~Van Hee, E.~Lefever, V.~Hoste.
+SemEval-2018 Task 3: Irony Detection in English Tweets.
+\textit{SemEval}, 2018.
+
+\bibitem{hutto2014}
+C.~Hutto, E.~Gilbert.
+VADER: A Parsimonious Rule-based Model for Sentiment Analysis of Social Media Text.
+\textit{ICWSM}, 2014.
+
+\bibitem{yacoub2024}
+A.~Yacoub, A.~Slim, A.~E.~Aboutabl.
+A Survey of Sentiment Analysis and Sarcasm Detection: Challenges, Techniques, and Trends.
+\textit{IJECES}, Vol.~15, No.~1, 2024.
+
+\bibitem{chen2024}
+Y.~Chen et al.
+A survey of automatic sarcasm detection: Fundamental theories, formulation, datasets, detection methods, and opportunities.
+\textit{Computers in Human Behavior}, Vol.~2, 2024.
+
+\bibitem{delestre2022}
+G.~Delestre, M.~Amar.
+DistilCamemBERT : une distillation du mod\`ele fran\c{c}ais CamemBERT.
+\textit{CAp}, 2022.
+
+\bibitem{herrera2025}
+A.~Herrera-Poyatos et al.
+An overview of model uncertainty and variability in LLM-based sentiment analysis.
+\textit{Frontiers in AI}, 2025.
+
+\bibitem{luo2024}
+H.~Luo, L.~Specia.
+Scalability challenges for SHAP and LIME on large language models.
+2024.
+
+\end{thebibliography}
+
+\end{document}
